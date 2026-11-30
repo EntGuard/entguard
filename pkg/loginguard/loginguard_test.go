@@ -17,6 +17,7 @@
 package loginguard
 
 import (
+	"net/netip"
 	"strconv"
 	"testing"
 	"time"
@@ -24,13 +25,26 @@ import (
 	log "github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
+
+	"github.com/entguard/entguard/pkg/clientip"
 )
 
-func newTestLoginGuard(l *log.Logger) *LoginGuard {
-	lg := New(l)
+// LoginGuard options
+func withSharedIPs(sharedIPs []netip.Prefix) func(lg *LoginGuard) {
+	return func(lg *LoginGuard) {
+		lg.sharedIPs = sharedIPs
+	}
+}
+
+func newTestLoginGuard(l *log.Logger, options ...func(lg *LoginGuard)) *LoginGuard {
+	lg := New(nil, l)
 
 	now := time.Unix(1000000, 0)
 	lg.now = func() time.Time { return now }
+
+	for _, f := range options {
+		f(lg)
+	}
 	return lg
 }
 
@@ -41,13 +55,15 @@ func advanceTime(lg *LoginGuard, d time.Duration) {
 
 func recordNFailedAttempts(lg *LoginGuard, n int, username, ip string) {
 	for range n {
-		lg.recordFailedAttempt(username, ipToIpKey(ip), false)
+		ipK, trackIP := lg.ipToIpKey(ip)
+		lg.recordFailedAttempt(username, ipK, trackIP, false)
 	}
 }
 
 func recordNFailedAttemptsMFA(lg *LoginGuard, n int, username, ip string) {
 	for range n {
-		lg.recordFailedAttempt(username, ipToIpKey(ip), true)
+		ipK, trackIP := lg.ipToIpKey(ip)
+		lg.recordFailedAttempt(username, ipK, trackIP, true)
 	}
 }
 
@@ -228,7 +244,8 @@ func TestCheckWait(t *testing.T) {
 			lg := newTestLoginGuard(log.New())
 			tc.setup(lg)
 			for _, c := range tc.checks {
-				require.Equal(t, c.want, lg.checkWait(c.username, ipToIpKey(c.ip), false), "user %q, IP %q", c.username, c.ip)
+				ipK, trackIP := lg.ipToIpKey(c.ip)
+				require.Equal(t, c.want, lg.checkWait(c.username, ipK, trackIP, false), "user %q, IP %q", c.username, c.ip)
 			}
 		})
 	}
@@ -338,8 +355,8 @@ func TestFullMap(t *testing.T) {
 				lg.ips["ip5"] = entry{failures: 1, lastFail: oldestLastFail}
 			}
 
-			newIPKey := ipToIpKey(tc.ip)
-			lg.recordFailedAttempt(tc.username, newIPKey, false)
+			newIPKey, trackIP := lg.ipToIpKey(tc.ip)
+			lg.recordFailedAttempt(tc.username, newIPKey, trackIP, false)
 
 			// the new attempt is always recorded
 			require.Contains(t, lg.userPasswords, tc.username)
@@ -375,13 +392,13 @@ func TestFullMap(t *testing.T) {
 
 			initialUsernameFailures := lg.userPasswords["user1"].failures
 			initialIPFailures := lg.ips["ip1"].failures
-			lg.recordFailedAttempt("user1", "ip1", false)
+			lg.recordFailedAttempt("user1", "ip1", true, false)
 			require.Equal(t, initialUsernameFailures+1, lg.userPasswords["user1"].failures)
 			require.Equal(t, initialIPFailures+1, lg.ips["ip1"].failures)
 			require.Empty(t, hook.Entries)
 
 			// Test hardening: since we rely on that warning, see whether the warning really works
-			lg.recordFailedAttempt("userXXX", "ipXXX", false)
+			lg.recordFailedAttempt("userXXX", "ipXXX", true, false)
 			if (tc.fullUsernameMap || tc.fullIPMap) && !tc.expired {
 				require.NotEmpty(t, hook.Entries)
 			}
@@ -440,14 +457,14 @@ func TestFullMapWarningIsRateLimited(t *testing.T) {
 		lg.userPasswords["user"+strconv.Itoa(i)] = entry{failures: 1, lastFail: lg.now()}
 	}
 
-	lg.recordFailedAttempt("new1", "", false)
+	lg.recordFailedAttempt("new1", "", false, false)
 	require.Len(t, hook.Entries, 1)
 
-	lg.recordFailedAttempt("new2", "", false)
+	lg.recordFailedAttempt("new2", "", false, false)
 	require.Len(t, hook.Entries, 1, "no new warning within the warning interval")
 
 	advanceTime(lg, warnInterval+time.Second)
-	lg.recordFailedAttempt("new3", "", false)
+	lg.recordFailedAttempt("new3", "", false, false)
 	require.Len(t, hook.Entries, 2, "new warning after the warning interval")
 }
 
@@ -514,15 +531,15 @@ func TestPasswordAndMFAFailuresAreSeparate(t *testing.T) {
 	t.Run("password failures do not delay MFA", func(t *testing.T) {
 		lg := newTestLoginGuard(log.New())
 		failedLoginFromDistinctIPs(lg, freeAttempts+1, "alice", false)
-		require.Equal(t, baseDelay, lg.checkWait("alice", "1.1.1.1", false))
-		require.Zero(t, lg.checkWait("alice", "1.1.1.1", true))
+		require.Equal(t, baseDelay, lg.checkWait("alice", "1.1.1.1", true, false))
+		require.Zero(t, lg.checkWait("alice", "1.1.1.1", true, true))
 	})
 
 	t.Run("MFA failures do not delay password", func(t *testing.T) {
 		lg := newTestLoginGuard(log.New())
 		failedLoginFromDistinctIPs(lg, freeAttempts+1, "alice", true)
-		require.Zero(t, lg.checkWait("alice", "1.1.1.1", false))
-		require.Equal(t, baseDelay, lg.checkWait("alice", "1.1.1.1", true))
+		require.Zero(t, lg.checkWait("alice", "1.1.1.1", true, false))
+		require.Equal(t, baseDelay, lg.checkWait("alice", "1.1.1.1", true, true))
 	})
 
 	t.Run("password success clears password failures and does not clear MFA failures", func(t *testing.T) {
@@ -534,9 +551,9 @@ func TestPasswordAndMFAFailuresAreSeparate(t *testing.T) {
 		require.NotContains(t, lg.userPasswords, "alice")
 
 		failedLoginFromDistinctIPs(lg, 1, "alice", false)
-		require.Zero(t, lg.checkWait("alice", "2.2.2.2", false))
+		require.Zero(t, lg.checkWait("alice", "2.2.2.2", true, false))
 		failedLoginFromDistinctIPs(lg, 1, "alice", true)
-		require.Equal(t, 2*baseDelay, lg.checkWait("alice", "2.2.2.2", true))
+		require.Equal(t, 2*baseDelay, lg.checkWait("alice", "2.2.2.2", true, true))
 	})
 
 	t.Run("MFA success clears MFA failures and does not clear password failures", func(t *testing.T) {
@@ -548,9 +565,9 @@ func TestPasswordAndMFAFailuresAreSeparate(t *testing.T) {
 		require.NotContains(t, lg.userMFAs, "alice")
 
 		failedLoginFromDistinctIPs(lg, 1, "alice", true)
-		require.Zero(t, lg.checkWait("alice", "2.2.2.2", true))
+		require.Zero(t, lg.checkWait("alice", "2.2.2.2", true, true))
 		failedLoginFromDistinctIPs(lg, 1, "alice", false)
-		require.Equal(t, 2*baseDelay, lg.checkWait("alice", "2.2.2.2", false))
+		require.Equal(t, 2*baseDelay, lg.checkWait("alice", "2.2.2.2", true, false))
 	})
 }
 
@@ -570,7 +587,7 @@ func TestIPToIPKey(t *testing.T) {
 		{"not an IP", "not an IP"},
 	}
 	for _, c := range cases {
-		require.Equal(t, c.want, ipToIpKey(c.ip), "IP %q", c.ip)
+		require.Equal(t, c.want, computeIpKey(c.ip), "IP %q", c.ip)
 	}
 }
 
@@ -670,5 +687,73 @@ func TestKnownClient(t *testing.T) {
 		lg := newTestLoginGuard(log.New())
 		successfulLogin(t, lg, "alice", "", false)
 		require.Empty(t, lg.knownClientPasswords)
+	})
+}
+
+func TestSharedIPs(t *testing.T) {
+	sharedIPs, err := clientip.ParseRanges("1.1.1.1,2001:db8:1:2::/64,2001:db8:3:4::5")
+	require.NoError(t, err)
+
+	t.Run("failures from a shared address do not delay others from that address", func(t *testing.T) {
+		lg := newTestLoginGuard(log.New(), withSharedIPs(sharedIPs))
+		for _, ip := range []string{"1.1.1.1", "::ffff:1.1.1.1", "2001:db8:1:2::1", "2001:db8:1:2:ffff::9"} {
+			for i := range 10 {
+				username := ip + "-user" + strconv.Itoa(i)
+				for range freeAttempts + 1 {
+					lg.CheckWaitAndRecordFailedAttempt(username, ip, false)
+					lg.CheckWaitAndRecordFailedAttempt(username, ip, true)
+				}
+			}
+			successfulLogin(t, lg, ip+"-other", ip, false)
+			successfulLogin(t, lg, ip+"-other", ip, true)
+			lg.CheckWaitAndRecordFailedAttempt(ip+"-other2", ip, false)
+			lg.RevertAttempt(ip+"-other2", ip, false)
+		}
+		require.Empty(t, lg.ips)
+	})
+
+	t.Run("other addresses are tracked", func(t *testing.T) {
+		lg := newTestLoginGuard(log.New(), withSharedIPs(sharedIPs))
+		for _, ip := range []string{"1.1.1.2", "2001:db8:1:3::1", "2001:db8:3:4::6"} {
+			recordNFailedAttempts(lg, freeAttempts+1, "alice", ip)
+			wait := lg.CheckWaitAndRecordFailedAttempt("bob", ip, false)
+			require.Equal(t, baseDelay, wait, ip)
+		}
+	})
+
+	t.Run("delays per username still work", func(t *testing.T) {
+		lg := newTestLoginGuard(log.New(), withSharedIPs(sharedIPs))
+		recordNFailedAttempts(lg, freeAttempts+1, "alice", "1.1.1.1")
+		recordNFailedAttemptsMFA(lg, freeAttempts+1, "bob", "1.1.1.1")
+		require.Equal(t, baseDelay, lg.CheckWaitAndRecordFailedAttempt("alice", "1.1.1.1", false))
+		require.Equal(t, baseDelay, lg.CheckWaitAndRecordFailedAttempt("alice", "2.2.2.2", false))
+		require.Equal(t, baseDelay, lg.CheckWaitAndRecordFailedAttempt("bob", "1.1.1.1", true))
+	})
+
+	t.Run("known clients still work", func(t *testing.T) {
+		lg := newTestLoginGuard(log.New(), withSharedIPs(sharedIPs))
+		successfulLogin(t, lg, "alice", "1.1.1.1", false)
+		require.Contains(t, lg.knownClientPasswords, knownClient{"alice", "1.1.1.1"})
+
+		failedLoginFromDistinctIPs(lg, freeAttempts+5, "alice", false)
+		require.Equal(t, baseDelay, lg.CheckWaitAndRecordFailedAttempt("alice", "8.8.8.8", false))
+		require.Zero(t, lg.CheckWaitAndRecordFailedAttempt("alice", "1.1.1.1", false))
+	})
+
+	t.Run("shared address is not affected by failures of its /64 prefix", func(t *testing.T) {
+		lg := newTestLoginGuard(log.New(), withSharedIPs(sharedIPs))
+		const neighbour, shared = "2001:db8:3:4::6", "2001:db8:3:4::5"
+		for i := range freeAttempts + 1 {
+			lg.CheckWaitAndRecordFailedAttempt("user"+strconv.Itoa(i), neighbour, false)
+		}
+		prefixEntry := lg.ips[computeIpKey(neighbour)]
+		require.Equal(t, freeAttempts+1, prefixEntry.failures)
+
+		successfulLogin(t, lg, "alice", shared, false)
+		lg.CheckWaitAndRecordFailedAttempt("bob", shared, false)
+		lg.RevertAttempt("bob", shared, false)
+		require.Equal(t, prefixEntry, lg.ips[computeIpKey(neighbour)],
+			"shared address must not change the failures of its /64 prefix")
+		require.Equal(t, baseDelay, lg.CheckWaitAndRecordFailedAttempt("charlie", neighbour, false))
 	})
 }

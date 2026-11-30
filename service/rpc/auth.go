@@ -32,6 +32,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
+	"github.com/entguard/entguard/pkg/clientip"
 	"github.com/entguard/entguard/pkg/mfa"
 	"github.com/entguard/entguard/service/user"
 )
@@ -52,7 +53,7 @@ func (s *VpnCServer) BasicAuth(ctx context.Context) (context.Context, error) {
 		return nil, status.Error(codes.Unauthenticated, "invalid authorization")
 	}
 
-	ip := clientIP(ctx)
+	ip := s.clientIP(ctx)
 	wait := s.lg.CheckWaitAndRecordFailedAttempt(name, ip, false)
 	if wait > 0 {
 		s.logger.WithFields(log.Fields{
@@ -127,11 +128,12 @@ func (s *VpnCServer) MfaAuth(ctx context.Context) (context.Context, error) {
 
 		switch mfa.AuthenticatorType(mfaTyp) {
 		case mfa.TOTP:
-			wait := s.lg.CheckWaitAndRecordFailedAttempt(md.Username, clientIP(ctx), true)
+			ip := s.clientIP(ctx)
+			wait := s.lg.CheckWaitAndRecordFailedAttempt(md.Username, ip, true)
 			if wait > 0 {
 				s.logger.WithFields(log.Fields{
 					"username": md.Username,
-					"ip":       clientIP(ctx),
+					"ip":       ip,
 				}).Info("MFA Login attempt temporarily blocked because of too many failed attempts")
 				return nil, status.Errorf(codes.ResourceExhausted,
 					"too many failed login attempts, please retry in %v seconds", int(math.Ceil(wait.Seconds())))
@@ -143,10 +145,10 @@ func (s *VpnCServer) MfaAuth(ctx context.Context) (context.Context, error) {
 				Password: mfaData,
 			})
 			if err != nil {
-				s.lg.RevertAttempt(md.Username, clientIP(ctx), true)
+				s.lg.RevertAttempt(md.Username, ip, true)
 			}
 			if err == nil && authenticated {
-				s.lg.RecordSuccessfulAttempt(md.Username, clientIP(ctx), true)
+				s.lg.RecordSuccessfulAttempt(md.Username, ip, true)
 			}
 		case mfa.CERT:
 			s.logger.Debugf("Trying to authenticate user with %v", mfa.CERT)
@@ -185,17 +187,19 @@ func (s *VpnCServer) MfaAuth(ctx context.Context) (context.Context, error) {
 	return purgeHeader(ctx, MfaHeaderKey), nil
 }
 
-// clientIP returns the address of the connected peer (without port), or empty string if it is unknown.
-func clientIP(ctx context.Context) string {
+// clientIP returns the IP address of the client, or empty string if it is unknown. It is the address of the
+// connected peer, unless the peer is a trusted proxy that reports the real address in x-forwarded-for metadata.
+func (s *VpnCServer) clientIP(ctx context.Context) string {
 	p, ok := peer.FromContext(ctx)
 	if !ok {
 		return ""
 	}
-	host, _, err := net.SplitHostPort(p.Addr.String())
+	peerIP, _, err := net.SplitHostPort(p.Addr.String())
 	if err != nil {
-		return p.Addr.String()
+		peerIP = p.Addr.String()
 	}
-	return host
+	forwardedFor := metadata.ValueFromIncomingContext(ctx, clientip.ForwardedForHeader)
+	return clientip.RealAddress(peerIP, forwardedFor, s.trustedProxies)
 }
 
 func withDetails(status *status.Status, errInfo *errdetails.ErrorInfo) *status.Status {

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 
 	log "github.com/sirupsen/logrus"
 
@@ -37,19 +38,23 @@ const (
 type VpnCServer struct {
 	pbapi.UnimplementedVpnCServer
 
-	um     user.Manager
-	vcm    vcm.VPNConfigManager
-	lg     *loginguard.LoginGuard
-	logger *log.Entry
+	um             user.Manager
+	vcm            vcm.VPNConfigManager
+	lg             *loginguard.LoginGuard
+	trustedProxies []netip.Prefix
+	logger         *log.Entry
 }
 
-func NewVpnCServer(u user.Manager, m vcm.VPNConfigManager, lg *loginguard.LoginGuard, l *log.Logger) (*VpnCServer, error) {
+func NewVpnCServer(
+	u user.Manager, m vcm.VPNConfigManager, lg *loginguard.LoginGuard, trustedProxies []netip.Prefix, l *log.Logger,
+) (*VpnCServer, error) {
 	logger := l.WithField("reportCaller", vpnCCaller)
 	return &VpnCServer{
-		um:     u,
-		vcm:    m,
-		lg:     lg,
-		logger: logger,
+		um:             u,
+		vcm:            m,
+		lg:             lg,
+		trustedProxies: trustedProxies,
+		logger:         logger,
 	}, nil
 }
 

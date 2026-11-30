@@ -67,8 +67,8 @@ func TestMain(m *testing.M) {
 			logger.Fatal("NewSamplePostgresManager: ", err)
 		}
 
-		lg := loginguard.New(logger)
-		vpnCServer, err = rpc.NewVpnCServer(uManager, vcManager, lg, logger)
+		lg := loginguard.New(nil, logger)
+		vpnCServer, err = rpc.NewVpnCServer(uManager, vcManager, lg, nil, logger)
 		if err != nil {
 			logger.Fatal("NewVpnCServer: ", err)
 		}

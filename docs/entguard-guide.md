@@ -491,13 +491,6 @@ The delays apply to logging in to the Management UI, to the REST API
 The failed attempts are tracked both for user names and for IP addresses
 (IPv6 addresses are tracked by their `/64` network prefix).
 
-**NOTE:** The IP address of the client is the address EG-O sees on its
-connection. If EG-O is deployed behind a reverse proxy or a load balancer, or if
-many users share a single address (for example behind NAT), all of them share
-the delay of that address. Failed attempts of one of them can then delay the
-others. EG-O deliberately ignores headers like `X-Forwarded-For`, because they
-can be forged by clients.
-
 A successful password clears the failed password attempts of the user, and a
 successful 2FA code clears the failed 2FA attempts of the user. Successful
 logins do not clear the failed attempts of the IP address. Each counter of
@@ -517,6 +510,55 @@ against memory exhaustion, failures for at most 100,000 identifiers (user names,
 IP addresses) are tracked in each category. When a limit is reached, the entry
 with the oldest activity is forgotten and a warning is logged. Such a warning
 usually means an ongoing brute force or resource exhaustion attack.
+
+#### Login Delays Behind a Proxy or NAT
+
+By default, the IP address of the client is the address EG-O sees on its
+connection. If many clients connect from the same address, failed attempts of
+one of them delay all the others. That happens if many of your users connect
+from a network that shares one public address (for example an office behind
+NAT), or if EG-O is deployed behind a reverse proxy, a load balancer or NAT that
+rewrites the source addresses (EG-O then sees all the clients under the address
+of that device). There are two settings to prevent that, for example:
+
+```yaml
+"VPN_ORCHESTRATOR_TRUSTED_PROXIES":        "10.0.0.5,172.18.0.0/16"
+"VPN_ORCHESTRATOR_LOGIN_DELAY_SHARED_IPS": "203.0.113.10,2001:db8:1:2::/64"
+```
+
+* `VPN_ORCHESTRATOR_TRUSTED_PROXIES` is a comma separated list of IP addresses
+  and CIDR ranges of your proxies. When a connection comes from one of these
+  addresses, EG-O takes the client address from the `X-Forwarded-For` header
+  (REST API and Management UI) or from the `x-forwarded-for` metadata (gRPC
+  connections of EG-C). It uses the rightmost address in the header that is not
+  a trusted proxy (or the leftmost address if all of them are trusted proxies),
+  so addresses forged by the client are ignored.
+
+  Use this setting if the proxy works on the HTTP level. Each proxy must append
+  the address it received the connection from to the header. Some proxies do
+  that by default, others must be configured to do it, for example nginx needs
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for the REST
+  API and `grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for
+  gRPC. For gRPC, the proxy must terminate TLS and forward the requests over
+  HTTP/2 (for example nginx with `grpc_pass` or Envoy). List only addresses of
+  proxies that you control; anyone who can connect from a listed address can
+  pretend to have any IP address.
+
+* `VPN_ORCHESTRATOR_LOGIN_DELAY_SHARED_IPS` is a comma separated list of IP
+  addresses and CIDR ranges that are shared by many clients. **Failed attempts**
+  from these addresses are **not tracked** per IP address, only per user name
+  and per known client. The client address is compared against shared addresses
+  after it is taken from a trusted proxy (see above).
+
+  Use this setting to list the public addresses of your offices. IPv6 addresses
+  are tracked by their `/64` network prefix, so for an office that uses IPv6 you
+  should list its whole IPv6 prefix. List here also the address of a device that
+  rewrites the source addresses and cannot pass the real address of the client
+  to EG-O (for example NAT or a TCP load balancer). Before you do that, check
+  whether the device can keep the source addresses (for example a Kubernetes
+  Service with `externalTrafficPolicy: Local`).
+
+  Listing all addresses (`"0.0.0.0/0,::/0"`) turns off the delays per IP address completely.
 
 ### Set Log Level
 

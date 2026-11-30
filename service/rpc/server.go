@@ -61,7 +61,7 @@ func NewServer(
 		return nil, err
 	}
 
-	c, err := NewVpnCServer(u, m, lg, l)
+	c, err := NewVpnCServer(u, m, lg, cfg.TrustedProxies, l)
 	if err != nil {
 		return nil, err
 	}

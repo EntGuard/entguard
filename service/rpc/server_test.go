@@ -56,7 +56,7 @@ func TestIntegrationNewServer(t *testing.T) {
 
 	vpnSStatusStore := conc.NewMap[int, error]()
 	hcStatusStore := rpc.NewHealthcheckStatusStore()
-	lg := loginguard.New(q.Logger.Logger)
+	lg := loginguard.New(nil, q.Logger.Logger)
 	server, err := rpc.NewServer(ctx, cfg.RPC, vcManager, uManager, vpnSStatusStore, hcStatusStore, lg, q.Logger.Logger)
 	require.NoError(t, err)
 	require.NotNil(t, server)

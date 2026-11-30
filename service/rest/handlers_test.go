@@ -140,7 +140,7 @@ func TestMain(m *testing.M) {
 		}
 
 		hcStatusStore := rpc.NewHealthcheckStatusStore()
-		lg := loginguard.New(logger)
+		lg := loginguard.New(nil, logger)
 		restServer, err := rest.NewServer(cfg.REST, vcmQ, manager, vpnSStatusStore, hcStatusStore, lg, logger)
 		if err != nil {
 			logger.Fatal("Create REST service", err)

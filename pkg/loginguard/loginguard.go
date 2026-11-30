@@ -24,6 +24,8 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+
+	"github.com/entguard/entguard/pkg/clientip"
 )
 
 const (
@@ -33,27 +35,51 @@ const (
 	resetAfter             = 30 * time.Minute    // failure counter is reset after this time without a failure
 	maxEntries             = 100000              // upper bound of tracked keys per map (protection against memory exhaustion)
 	knownClientTrustPeriod = 30 * 24 * time.Hour // client is considered as known for this time after its last successful login
-	ipv6Bits               = 64                  // IPv6 addresses are tracked by their network prefix of this length
+	ipv6KeyBits            = 64                  // IPv6 addresses are tracked by their network prefix of this length
 	warnInterval           = time.Minute         // minimal time between two warnings about a full map
 )
 
 type ipKey string
 
-// ipToIpKey returns the key under which the IP address is tracked. An IPv6 address is replaced by its network
-// prefix, because a single client usually controls a whole prefix and can choose any of its addresses.
-// An address that cannot be parsed is returned unchanged.
-func ipToIpKey(ip string) ipKey {
+// ipToIpKey returns the key under which the IP address is tracked and whether
+// failed attempts should be tracked for the IP address.
+//
+// An IPv6 address is tracked by its network prefix, because a single user
+// usually controls a whole prefix and can choose any of its addresses. An
+// address that cannot be parsed is returned unchanged.
+//
+// Failed attempts should not be tracked if the address is unknown (empty) or
+// shared.
+//
+// The key is returned even for shared addresses, because it is needed for
+// tracking known clients.
+func (lg *LoginGuard) ipToIpKey(ip string) (ipK ipKey, trackIP bool) {
+	ipK = computeIpKey(ip)
+	if ipK == "" {
+		return "", false
+	}
+
+	addr, err := netip.ParseAddr(ip)
+	if err == nil && clientip.InRanges(addr, lg.sharedIPs) {
+		return ipK, false
+	}
+	return ipK, true
+}
+
+// computeIpKey should not be called directly, ipToIpKey should be called
+// instead (except for tests where it is more convenient)
+func computeIpKey(ip string) ipKey {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
 		return ipKey(ip)
 	}
-	addr = addr.Unmap().WithZone("")
+	addr = clientip.Normalize(addr)
 
 	if addr.Is4() {
 		return ipKey(addr.String())
 	}
 
-	prefix, err := addr.Prefix(ipv6Bits)
+	prefix, err := addr.Prefix(ipv6KeyBits)
 	if err != nil {
 		return ipKey(addr.String())
 	}
@@ -85,13 +111,15 @@ type mapKey interface{ string | ipKey | knownClient }
 // Known clients are tracked separately for password and MFA attempts, the same
 // way as usernames.
 type LoginGuard struct {
-	mu sync.Mutex
+	mu  sync.Mutex
+	now func() time.Time
 
 	// userPasswords is keyed on usernames and tracks failed password attempts for the user
 	userPasswords map[string]entry
 	// userMFAs is also keyed on usernames and tracks failed MFA attempts for the user
 	userMFAs map[string]entry
 	// ips is keyed on IP addresses and tracks any (password/MFA) failed attempts from the IP
+	// (except for IP addresses covered by sharedIPs)
 	ips map[ipKey]entry
 
 	// knownClientPasswords tracks known clients and their failed password attempts
@@ -99,8 +127,9 @@ type LoginGuard struct {
 	// knownClientMFAs tracks known clients and their failed MFA attempts
 	knownClientMFAs map[knownClient]entry
 
-	now    func() time.Time
-	logger *log.Logger
+	// sharedIPs are IP ranges shared by many clients; the IPs contained here are not tracked
+	sharedIPs []netip.Prefix
+	logger    *log.Logger
 	// following variables are the times of the last warnings about a full map
 	lastWarnUsernames    time.Time
 	lastWarnIPs          time.Time
@@ -113,9 +142,14 @@ const (
 	warnKnownClients
 )
 
-// New creates a new LoginGuard.
-func New(l *log.Logger) *LoginGuard {
+// New creates a new LoginGuard. The sharedIPs are IP ranges shared by many clients (e.g. NAT of an office or
+// a proxy that hides the real addresses of the clients). Failed attempts from these addresses are not tracked
+// per IP address, because otherwise failed attempts of one client would delay all the clients that share the
+// address. They are still tracked per username and per known client.
+func New(sharedIPs []netip.Prefix, l *log.Logger) *LoginGuard {
 	return &LoginGuard{
+		now: time.Now,
+
 		userPasswords: make(map[string]entry),
 		userMFAs:      make(map[string]entry),
 		ips:           make(map[ipKey]entry),
@@ -123,8 +157,8 @@ func New(l *log.Logger) *LoginGuard {
 		knownClientPasswords: make(map[knownClient]entry),
 		knownClientMFAs:      make(map[knownClient]entry),
 
-		now:    time.Now,
-		logger: l,
+		sharedIPs: sharedIPs,
+		logger:    l,
 	}
 }
 
@@ -145,21 +179,21 @@ func New(l *log.Logger) *LoginGuard {
 //
 // isMFA must be false for password attempts and true for MFA attempts.
 func (lg *LoginGuard) CheckWaitAndRecordFailedAttempt(username, ip string, isMFA bool) time.Duration {
-	ipK := ipToIpKey(ip)
+	ipK, trackIP := lg.ipToIpKey(ip)
 
 	lg.mu.Lock()
 	defer lg.mu.Unlock()
 
-	wait := lg.checkWait(username, ipK, isMFA)
+	wait := lg.checkWait(username, ipK, trackIP, isMFA)
 	if wait > 0 {
 		return wait
 	}
 
-	lg.recordFailedAttempt(username, ipK, isMFA)
+	lg.recordFailedAttempt(username, ipK, trackIP, isMFA)
 	return 0
 }
 
-func (lg *LoginGuard) checkWait(username string, ipK ipKey, isMFA bool) time.Duration {
+func (lg *LoginGuard) checkWait(username string, ipK ipKey, trackIP bool, isMFA bool) time.Duration {
 	now := lg.now()
 	wait := time.Duration(0)
 
@@ -182,7 +216,7 @@ func (lg *LoginGuard) checkWait(username string, ipK ipKey, isMFA bool) time.Dur
 		}
 	}
 
-	if entry, ok := lg.ips[ipK]; ok {
+	if entry, ok := lg.ips[ipK]; ok && trackIP {
 		wait = max(wait, entry.blockedUntil.Sub(now))
 	}
 
@@ -208,7 +242,7 @@ func isClientKnownInMap(entries map[knownClient]entry, key knownClient, now time
 	return true
 }
 
-func (lg *LoginGuard) recordFailedAttempt(username string, ipK ipKey, isMFA bool) {
+func (lg *LoginGuard) recordFailedAttempt(username string, ipK ipKey, trackIP bool, isMFA bool) {
 	now := lg.now()
 
 	isKnown := lg.isClientKnown(username, ipK, isMFA)
@@ -226,7 +260,7 @@ func (lg *LoginGuard) recordFailedAttempt(username string, ipK ipKey, isMFA bool
 		lg.logAttackWarning(warnUsernames)
 	}
 
-	if ipK != "" {
+	if trackIP {
 		mapFull = recordFailedAttemptIntoMap(lg.ips, ipK, now)
 		if mapFull {
 			lg.logAttackWarning(warnIPs)
@@ -265,7 +299,7 @@ func (lg *LoginGuard) logAttackWarning(msg int) {
 // reverted, in order to revert the "failed" attempt that has been recorded by
 // CheckWaitAndRecordFailedAttempt.
 func (lg *LoginGuard) RecordSuccessfulAttempt(username, ip string, isMFA bool) {
-	ipK := ipToIpKey(ip)
+	ipK, trackIP := lg.ipToIpKey(ip)
 
 	lg.mu.Lock()
 	defer lg.mu.Unlock()
@@ -287,14 +321,16 @@ func (lg *LoginGuard) RecordSuccessfulAttempt(username, ip string, isMFA bool) {
 		lg.logAttackWarning(warnKnownClients)
 	}
 
-	revertAttemptInMap(lg.ips, ipK)
+	if trackIP {
+		revertAttemptInMap(lg.ips, ipK)
+	}
 }
 
 // RevertAttempt reverts one failed attempt. It should be called when the login
 // attempt could not be authenticated because an error happened during
 // authentication.
 func (lg *LoginGuard) RevertAttempt(username, ip string, isMFA bool) {
-	ipK := ipToIpKey(ip)
+	ipK, trackIP := lg.ipToIpKey(ip)
 
 	lg.mu.Lock()
 	defer lg.mu.Unlock()
@@ -310,7 +346,9 @@ func (lg *LoginGuard) RevertAttempt(username, ip string, isMFA bool) {
 		revertAttemptInMap(lg.userPasswords, username)
 	}
 
-	revertAttemptInMap(lg.ips, ipK)
+	if trackIP {
+		revertAttemptInMap(lg.ips, ipK)
+	}
 }
 
 func revertAttemptInMap[T mapKey](entries map[T]entry, key T) {

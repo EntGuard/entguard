@@ -114,7 +114,14 @@ func run() error {
 	logger.Info("Healthcheck status store successfully created.")
 
 	// loginGuard delays repeated failed logins, it is shared by REST and gRPC services
-	loginGuard := loginguard.New(logger)
+	loginGuard := loginguard.New(cfg.LoginDelaySharedIPs, logger)
+	if len(cfg.LoginDelaySharedIPs) > 0 {
+		logger.Infof("Login delays per IP address are not applied to shared IP addresses %v", cfg.LoginDelaySharedIPs)
+	}
+	if len(cfg.REST.TrustedProxies) > 0 {
+		logger.Infof("Client IP addresses are taken from X-Forwarded-For when connected through trusted proxies %v",
+			cfg.REST.TrustedProxies)
+	}
 
 	logger.Info("Creating REST service...")
 	restServer, err := rest.NewServer(

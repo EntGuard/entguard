@@ -68,6 +68,8 @@ services:
         "VPN_ORCHESTRATOR_RPC_RL_RATE":                "10"
         "VPN_ORCHESTRATOR_REST_RL_SIZE":               "500"
         "VPN_ORCHESTRATOR_REST_RL_RATE":               "10"
+        "VPN_ORCHESTRATOR_TRUSTED_PROXIES":            ""
+        "VPN_ORCHESTRATOR_LOGIN_DELAY_SHARED_IPS":     ""
         "VPN_ORCHESTRATOR_RPC_REINIT_CERT_PROVIDER":   "false"
         "VPN_ORCHESTRATOR_PWD_MIN_LEN":                "15"
         "VPN_ORCHESTRATOR_PWD_LOWER":                  "false"

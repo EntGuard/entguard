@@ -83,7 +83,12 @@ func NewServer(
 		logger:         l,
 	}
 
-	// Client IP must come from the connection itself, because forwarded headers can be spoofed
+	// Gin's SetTrustedProxies() is insufficient because its ClientIP() is unreliable: it only reads the first
+	// X-Forwarded-For header. A proxy can add its own header after the one sent by the client (instead of appending
+	// to it). A client could abuse this to forge its address.
+	//
+	// Therefore here we set Gin to trust no proxies, so its ClientIP (used in the access log) can't be forged.
+	// And for login delays we use our own function Server.clientIP(), which handles trusted proxies.
 	err = s.router.SetTrustedProxies(nil)
 	if err != nil {
 		return nil, err
