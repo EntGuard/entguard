@@ -20,9 +20,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/entguard/entguard/pkg/loginguard"
 	pbapi "github.com/entguard/entguard/proto/v1"
 	"github.com/entguard/entguard/service/session"
 	"github.com/entguard/entguard/service/user"
@@ -36,17 +38,23 @@ const (
 type VpnCServer struct {
 	pbapi.UnimplementedVpnCServer
 
-	um     user.Manager
-	vcm    vcm.VPNConfigManager
-	logger *log.Entry
+	um             user.Manager
+	vcm            vcm.VPNConfigManager
+	lg             *loginguard.LoginGuard
+	trustedProxies []netip.Prefix
+	logger         *log.Entry
 }
 
-func NewVpnCServer(u user.Manager, m vcm.VPNConfigManager, l *log.Logger) (*VpnCServer, error) {
+func NewVpnCServer(
+	u user.Manager, m vcm.VPNConfigManager, lg *loginguard.LoginGuard, trustedProxies []netip.Prefix, l *log.Logger,
+) (*VpnCServer, error) {
 	logger := l.WithField("reportCaller", vpnCCaller)
 	return &VpnCServer{
-		um:     u,
-		vcm:    m,
-		logger: logger,
+		um:             u,
+		vcm:            m,
+		lg:             lg,
+		trustedProxies: trustedProxies,
+		logger:         logger,
 	}, nil
 }
 

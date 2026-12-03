@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"os"
 	"runtime"
 	"strconv"
@@ -29,6 +30,7 @@ import (
 	"dario.cat/mergo"
 	log "github.com/sirupsen/logrus"
 
+	"github.com/entguard/entguard/pkg/clientip"
 	"github.com/entguard/entguard/pkg/crypto/aesgcm"
 	"github.com/entguard/entguard/pkg/mfa"
 )
@@ -61,6 +63,9 @@ const (
 	grpcTokensPerSecondEnv = "VPN_ORCHESTRATOR_RPC_RL_RATE"
 	restBucketSizeEnv      = "VPN_ORCHESTRATOR_REST_RL_SIZE"
 	restTokensPerSecondEnv = "VPN_ORCHESTRATOR_REST_RL_RATE"
+
+	trustedProxiesEnv      = "VPN_ORCHESTRATOR_TRUSTED_PROXIES"
+	loginDelaySharedIPsEnv = "VPN_ORCHESTRATOR_LOGIN_DELAY_SHARED_IPS"
 
 	passwordMinLengthEnv = "VPN_ORCHESTRATOR_PWD_MIN_LEN"
 	passwordLowerEnv     = "VPN_ORCHESTRATOR_PWD_LOWER"
@@ -103,6 +108,9 @@ const (
 	restBucketSizeDefault      = "500"
 	restTokensPerSecondDefault = "10"
 
+	trustedProxiesDefault      = ""
+	loginDelaySharedIPsDefault = ""
+
 	passwordMinDefault    = "15"
 	passwordLowerDefault  = "false"
 	passwordUpperDefault  = "false"
@@ -131,6 +139,8 @@ type RESTServerConfig struct {
 
 	TokensPerSecond float64
 	BucketSize      int
+
+	TrustedProxies []netip.Prefix
 }
 
 type RPCServerConfig struct {
@@ -142,6 +152,8 @@ type RPCServerConfig struct {
 
 	TokensPerSecond float64
 	BucketSize      int
+
+	TrustedProxies []netip.Prefix
 
 	Features FeaturesData
 }
@@ -228,14 +240,15 @@ func (c *PostgresConfig) ToURL() string {
 
 // Config holds all required configuration for the service.
 type Config struct {
-	REST              *RESTServerConfig
-	RPC               *RPCServerConfig
-	VCM               *VCMConfig
-	UserManager       *UserManagementConfig
-	DB                *PostgresConfig
-	LogLevel          log.Level
-	Features          FeaturesData
-	EncryptionKeyPath string
+	REST                *RESTServerConfig
+	RPC                 *RPCServerConfig
+	VCM                 *VCMConfig
+	UserManager         *UserManagementConfig
+	DB                  *PostgresConfig
+	LogLevel            log.Level
+	Features            FeaturesData
+	EncryptionKeyPath   string
+	LoginDelaySharedIPs []netip.Prefix
 }
 
 // FromEnv initialize configuration using environment variables.
@@ -278,6 +291,15 @@ func FromEnv() (*Config, error) {
 	restTps, err := strconv.ParseFloat(envOrDefault(restTokensPerSecondEnv, restTokensPerSecondDefault), 64)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse REST rate limiting's tokens per second: %v", err)
+	}
+
+	trustedProxies, err := clientip.ParseRanges(envOrDefault(trustedProxiesEnv, trustedProxiesDefault))
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse trusted proxies: %v", err)
+	}
+	loginDelaySharedIPs, err := clientip.ParseRanges(envOrDefault(loginDelaySharedIPsEnv, loginDelaySharedIPsDefault))
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse shared IP addresses for login delays: %v", err)
 	}
 
 	pwdMinLen, err := strconv.Atoi(envOrDefault(passwordMinLengthEnv, passwordMinDefault))
@@ -375,6 +397,7 @@ func FromEnv() (*Config, error) {
 		KeyFile:         rpcKey,
 		TokensPerSecond: restTps,
 		BucketSize:      restBucketSize,
+		TrustedProxies:  trustedProxies,
 	}
 	rpcCfg := &RPCServerConfig{
 		PortVpnS:        rpcPortVpnS,
@@ -384,6 +407,7 @@ func FromEnv() (*Config, error) {
 		KeyFile:         rpcKey,
 		TokensPerSecond: grpcTps,
 		BucketSize:      grpcBucketSize,
+		TrustedProxies:  trustedProxies,
 		Features:        feats,
 	}
 
@@ -408,14 +432,15 @@ func FromEnv() (*Config, error) {
 	}
 
 	c := &Config{
-		REST:              restCfg,
-		RPC:               rpcCfg,
-		VCM:               vcmCfg,
-		DB:                pgCfg,
-		UserManager:       usrCfg,
-		LogLevel:          logLevel,
-		Features:          feats,
-		EncryptionKeyPath: encryptionKeyPath,
+		REST:                restCfg,
+		RPC:                 rpcCfg,
+		VCM:                 vcmCfg,
+		DB:                  pgCfg,
+		UserManager:         usrCfg,
+		LogLevel:            logLevel,
+		Features:            feats,
+		EncryptionKeyPath:   encryptionKeyPath,
+		LoginDelaySharedIPs: loginDelaySharedIPs,
 	}
 	return c, nil
 }

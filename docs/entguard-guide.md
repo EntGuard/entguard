@@ -473,6 +473,93 @@ For best security, the `VPN_ORCHESTRATOR_PWD_MIN_LEN` should be set to at least
 8, and it is strongly recommended to set it to 15, and the other requirements
 should stay turned off.
 
+### Login Delays
+
+To increase protection against brute force attacks, login attempts are delayed
+(temporarily blocked) after a few repeated failed attempts. The first 3 failed
+attempts are not delayed. After each following failed attempt the user must wait
+twice as long as after the previous one (1 second, 2 seconds, 4 seconds, and so
+on, up to 5 minutes). While a delay lasts, all login attempts are rejected
+immediately, even those with the correct password. The REST API responds with
+HTTP status `429 Too Many Requests` and the number of seconds to wait in the
+`Retry-After` header.
+
+The delays apply to logging in to the Management UI, to the REST API
+(getting a JWT token), and to EG-C connections (password and TOTP 2FA code).
+2FA failures are tracked separately from password failures.
+
+The failed attempts are tracked both for user names and for IP addresses
+(IPv6 addresses are tracked by their `/64` network prefix).
+
+A successful password clears the failed password attempts of the user, and a
+successful 2FA code clears the failed 2FA attempts of the user. Successful
+logins do not clear the failed attempts of the IP address. Each counter of
+failed attempts (including those of IP addresses) is also reset after 30 minutes
+without a failed attempt for that user name or IP address. Restarting EG-O
+also clears the failed attempts of all users and IP addresses.
+
+To prevent denial of service attacks, a user who has successfully logged in from
+an IP address is remembered as a known client of that address for 30 days after
+the last successful login there. Login attempts of a known client are not
+delayed by failed attempts made with the same user name from other addresses,
+they are delayed only by the failed attempts of the known client itself and by
+the failed attempts of its IP address.
+
+EG-O keeps the failed attempts and the known clients in memory. To protect
+against memory exhaustion, failures for at most 100,000 identifiers (user names,
+IP addresses) are tracked in each category. When a limit is reached, the entry
+with the oldest activity is forgotten and a warning is logged. Such a warning
+usually means an ongoing brute force or resource exhaustion attack.
+
+#### Login Delays Behind a Proxy or NAT
+
+By default, the IP address of the client is the address EG-O sees on its
+connection. If many clients connect from the same address, failed attempts of
+one of them delay all the others. That happens if many of your users connect
+from a network that shares one public address (for example an office behind
+NAT), or if EG-O is deployed behind a reverse proxy, a load balancer or NAT that
+rewrites the source addresses (EG-O then sees all the clients under the address
+of that device). There are two settings to prevent that, for example:
+
+```yaml
+"VPN_ORCHESTRATOR_TRUSTED_PROXIES":        "10.0.0.5,172.18.0.0/16"
+"VPN_ORCHESTRATOR_LOGIN_DELAY_SHARED_IPS": "203.0.113.10,2001:db8:1:2::/64"
+```
+
+* `VPN_ORCHESTRATOR_TRUSTED_PROXIES` is a comma separated list of IP addresses
+  and CIDR ranges of your proxies. When a connection comes from one of these
+  addresses, EG-O takes the client address from the `X-Forwarded-For` header
+  (REST API and Management UI) or from the `x-forwarded-for` metadata (gRPC
+  connections of EG-C). It uses the rightmost address in the header that is not
+  a trusted proxy (or the leftmost address if all of them are trusted proxies),
+  so addresses forged by the client are ignored.
+
+  Use this setting if the proxy works on the HTTP level. Each proxy must append
+  the address it received the connection from to the header. Some proxies do
+  that by default, others must be configured to do it, for example nginx needs
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for the REST
+  API and `grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for
+  gRPC. For gRPC, the proxy must terminate TLS and forward the requests over
+  HTTP/2 (for example nginx with `grpc_pass` or Envoy). List only addresses of
+  proxies that you control; anyone who can connect from a listed address can
+  pretend to have any IP address.
+
+* `VPN_ORCHESTRATOR_LOGIN_DELAY_SHARED_IPS` is a comma separated list of IP
+  addresses and CIDR ranges that are shared by many clients. **Failed attempts**
+  from these addresses are **not tracked** per IP address, only per user name
+  and per known client. The client address is compared against shared addresses
+  after it is taken from a trusted proxy (see above).
+
+  Use this setting to list the public addresses of your offices. IPv6 addresses
+  are tracked by their `/64` network prefix, so for an office that uses IPv6 you
+  should list its whole IPv6 prefix. List here also the address of a device that
+  rewrites the source addresses and cannot pass the real address of the client
+  to EG-O (for example NAT or a TCP load balancer). Before you do that, check
+  whether the device can keep the source addresses (for example a Kubernetes
+  Service with `externalTrafficPolicy: Local`).
+
+  Listing all addresses (`"0.0.0.0/0,::/0"`) turns off the delays per IP address completely.
+
 ### Set Log Level
 
 You can set the log level by assigning to the `VPN_ORCHESTRATOR_LOG_LEVEL` environment variable with one of the following values:
@@ -644,7 +731,7 @@ for detailed instructions.
 NOTES:
 
 - The `previous-db` directory can contain **only one** `.sql` file and no other files.
-- If the `previous-db` directory is emtpy, EG-O will start with a clean database with default admin user.
+- If the `previous-db` directory is empty, EG-O will start with a clean database with default admin user.
 - If the `previous-db` directory contains the `.sql` dump file (from step 4.),
   it will be automatically imported into database during starting your
   containers. Then a database migration script will be automatically executed
