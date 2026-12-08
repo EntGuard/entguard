@@ -10,11 +10,8 @@ date: September 11, 2026
 ## Archive Content
 
 ```bash
-grafana/                     # Grafana configuration
 previous-db/                 # Empty directory to insert database dump from
                              # previous version
-prometheus/                  # Prometheus configuration
-telegraf/                    # Telegraf configuration
 compose.yaml                 # Compose File
 dbconfig.yaml                # Database migration configuration
 egvpn                        # egvpn Tool Binary
@@ -199,8 +196,7 @@ NOTE: a username and password should also be updated in the dbconfig.yaml file.
 
 NOTE: changes to the compose.yaml file will only take effect if you are doing them right before the first run, or you've stopped containers and removed a database volume using:
 ```bash
-# !This will remove all saved data from the database and Grafana
-# credentials!
+# !This will remove all saved data from the database!
 $ docker compose down --volumes
 ```
 
@@ -302,12 +298,12 @@ If you change the internal EG-O container ports, do not forget to update corresp
 ### Certificates Path
 
 The gRPC certificates that are used for the EG-O gRPC API are also used to
-secure EG-O REST API and Grafana service with TLS.
+secure EG-O REST API with TLS.
 
-In the default configuration, EG-O and grafana are set to load self-signed
-certificates from the `./dev-certs` directory. To mount your certificates from
-any other location, find the following lines in the `volumes` section of the
-`web` and `metrics-ui` services in the `compose.yaml` file:
+In the default configuration, EG-O is set to load self-signed certificates from
+the `./dev-certs` directory. To mount your certificates from any other location,
+find the following lines in the `volumes` section of the `web` service in the
+`compose.yaml` file:
 
 ```yaml
   web:
@@ -319,22 +315,12 @@ any other location, find the following lines in the `volumes` section of the
       - type: bind
         source: "./dev-certs/grpc-server-key.pem"
         target: "/etc/entguard/ssl/grpc-server-key.pem"
-    # more lines ...
-  metrics-ui:
-    # more lines ...
-    volumes:
-      - type: bind
-        source: "./dev-certs/grpc-server-cert.pem"
-        target: "/etc/grafana/grafana.crt"
-      - type: bind
-        source: "./dev-certs/grpc-server-key.pem"
-        target: "/etc/grafana/grafana.key"
 ```
 
 and update all of the *source* lines with the actual paths for the files. (It is
 not recommended to change the *target* path. If you do that anyway, then you
-must not forget to update corresponding variables in the `environment` sections
-of both services.)
+must not forget to update corresponding variables in the `environment` section
+of the `web` service.)
 
 #### Updating certificates
 
@@ -376,9 +362,9 @@ environment variables:
 
 ### Limiting Requests to Third-Party Components
 
-In addition to limiting requests to EG-O itself, you can protect the third-party services used by
-the EG-O Docker Compose stack — the PostgreSQL database, Prometheus, Grafana, and Telegraf — against excessive
-connections or requests, using each service's own configuration.
+In addition to limiting requests to EG-O itself, you can protect the third-party service used by
+the EG-O Docker Compose stack — the PostgreSQL database — against excessive
+connections or requests, using the service's own configuration.
 
 **PostgreSQL database** — configured via the database container's startup command in `compose.yaml`:
 ```yaml
@@ -392,54 +378,6 @@ command: >
 `statement_timeout` (in milliseconds) aborts a single query that runs longer than this.  
 `idle_in_transaction_session_timeout` (in milliseconds) closes a database session left idle inside 
 an open transaction for longer than this.
-
-**Prometheus** — configured via the Prometheus container's startup command in `compose.yaml`:
-```yaml
-command: >
-  --web.enable-lifecycle
-  --config.file=/etc/prometheus/prometheus.yaml
-  --web.max-connections=256
-  --query.max-concurrency=20
-  --query.timeout=30s
-  --query.max-samples=10000000
-```
-`--web.max-connections` limits simultaneous connections to Prometheus.  
-`--query.max-concurrency` limits how many queries can run at once. `--query.timeout` aborts a query 
-that runs too long. `--query.max-samples` limits how much data a single query can load into memory.
-
-**Grafana** — configured in the `grafana.ini` file:
-```ini
-[security]
-disable_ip_address_login_protection = false
-brute_force_login_protection_max_attempts = 5
-
-[dataproxy]
-max_conns_per_host = 10
-timeout = 30
-dialTimeout = 10
-response_limit = 10485760
-
-[live]
-max_connections = 100
-message_size_limit = 8388608
-client_queue_max_size = 4194304
-```
-The `[security]` settings lock out an IP address for 5 minutes after 5 failed login attempts. The
-`[dataproxy]` settings limit how many connections Grafana opens to its data source, how long it
-waits for a response, and how much data it accepts from a single response. The `[live]` settings
-limit how many live (WebSocket) connections Grafana accepts and how much data it buffers per
-connection.
-
-**Telegraf** (the instance that receives telemetry from your EG-S servers) — configured in the
-`telegraf.conf` file:
-```ini
-[[inputs.socket_listener]]
-  max_connections = 20
-```
-This limits how many EG-S servers can stream telemetry to EG-O at the same time.
-
-**NOTE:** If your deployment has more than 20 EntGuard Servers reporting telemetry at once, increase
-this value, or new EG-S telemetry connections may be rejected.
 
 ### Token Expiration
 
@@ -690,8 +628,8 @@ The following information will help you diagnose potential problems.
 2. Stop the old EG-O version (using old `compose.yaml` file).
 
    ```bash
-   # !This will remove all saved data from the database and Grafana
-   # credentials! Make sure you have proper backups!
+   # !This will remove all saved data from the database! Make sure you
+   # have proper backups!
    $ cd <directory-with-old-compose-file>
    $ docker compose down --volumes
    ```
@@ -746,8 +684,7 @@ NOTES:
   delete the docker volume contatining the current database and then start EG-O
   again.
   ```bash
-  # !This will remove all saved data from the database and Grafana
-  # credentials!
+  # !This will remove all saved data from the database!
   $ docker compose down --volumes
   $ docker compose up --detach
   ```

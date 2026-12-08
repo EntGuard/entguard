@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 
 	log "github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
@@ -38,8 +37,6 @@ import (
 
 const (
 	vpnSCaller = "VpnS GRPC server"
-
-	telemetrySocketPath = "/run/entguard/sockets/socket"
 )
 
 var (
@@ -196,29 +193,13 @@ func (s *VpnSServer) SendTelemetry(stream pbapi.VpnS_SendTelemetryServer) error 
 		WithField("serverName", md.ServerName).
 		Info("Starting receiving telemetry data from server.")
 
-	addr, err := net.ResolveUnixAddr("unix", telemetrySocketPath)
-	if err != nil {
-		return err
-	}
-
-	conn, err := net.DialUnix("unix", nil, addr)
-	if err != nil {
-		return err
-	}
-
-	defer func() { _ = conn.Close() }()
-
 	for {
-		telemetry, err := stream.Recv()
+		// stub: received telemetry is discarded (telemetry is not supported in open source version)
+		_, err := stream.Recv()
 		if err == io.EOF {
 			s.logger.Info("Stopped receiving telemetry data from server.")
 			return stream.SendAndClose(&pbapi.Empty{})
 		}
-		if err != nil {
-			return err
-		}
-
-		_, err = conn.Write(telemetry.Data)
 		if err != nil {
 			return err
 		}

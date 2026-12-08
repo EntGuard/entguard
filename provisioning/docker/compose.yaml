@@ -1,7 +1,5 @@
 volumes:
   entguard_pgdata:
-  entguard_sockets:
-  grafana-data:
 
 services:
   migrate:
@@ -51,8 +49,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      telegraf:
-        condition: service_started
       migrate:
         condition: service_completed_successfully
     environment:
@@ -105,65 +101,3 @@ services:
       - type: bind
         source: "./db-encryption-key/db-encryption-key.key"
         target: "/etc/entguard/db-encryption-key/db-encryption-key.key"
-      - type: volume
-        source: "entguard_sockets"
-        target: "/run/entguard/sockets/"
-  telegraf:
-    container_name: eg-telegraf
-    image: telegraf:1.38.2-alpine
-    restart: unless-stopped
-    volumes:
-      - type: bind
-        source: "./telegraf/orchestrator/telegraf.conf"
-        target: "/etc/telegraf/telegraf.conf"
-      - type: volume
-        source: "entguard_sockets"
-        target: "/run/entguard/sockets/"
-    entrypoint: ""
-  tsdb:
-    container_name: eg-prometheus
-    image: prom/prometheus:v3.11.0
-    restart: unless-stopped
-    depends_on:
-      telegraf:
-        condition: service_started
-    volumes:
-      - type: bind
-        source: "./prometheus/prometheus.yaml"
-        target: "/etc/prometheus/prometheus.yaml"
-    command: >
-      --web.enable-lifecycle
-      --config.file=/etc/prometheus/prometheus.yaml
-      --web.max-connections=256
-      --query.max-concurrency=20
-      --query.timeout=30s
-      --query.max-samples=10000000
-  metrics-ui:
-    container_name: eg-grafana
-    image: grafana/grafana:12.4.2
-    restart: unless-stopped
-    command: --config=/etc/grafana/provisioning/conf/grafana.ini
-    depends_on:
-      tsdb:
-        condition: service_started
-    ports:
-      - "3000:3000"
-    volumes:
-      - type: bind
-        source: "./grafana/"
-        target: "/etc/grafana/provisioning/"
-      - type: volume
-        source: "grafana-data"
-        target: "/var/lib/grafana"
-      - type: bind
-        source: "./dev-certs/grpc-server-cert.pem"
-        target: "/etc/grafana/grafana.crt"
-      - type: bind
-        source: "./dev-certs/grpc-server-key.pem"
-        target: "/etc/grafana/grafana.key"
-    environment:
-      GF_SECURITY_ADMIN_USER:     "admin"
-      GF_SECURITY_ADMIN_PASSWORD: "admin"
-      GF_SERVER_CERT_FILE:        "/etc/grafana/grafana.crt"
-      GF_SERVER_CERT_KEY:         "/etc/grafana/grafana.key"
-    user: '0'
