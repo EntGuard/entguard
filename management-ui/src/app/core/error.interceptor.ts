@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpRequest, HttpHandler, HttpEvent, HttpInterceptor, HttpErrorResponse } from '@angular/common/http';
 import { Observable, throwError } from 'rxjs';
 import { AuthService } from './auth.service';
+import { ApiError } from './api-error';
 import { catchError } from 'rxjs/operators';
 
 @Injectable()
@@ -19,8 +20,8 @@ export class ErrorInterceptor implements HttpInterceptor {
                     this.authenticationService.logout();
                 }
 
-                const error = err.error.message || err.statusText;
-                return throwError(error);
+                const message = err.error.message || err.statusText;
+                return throwError(new ApiError(err.status, message));
             })
         );
     }
