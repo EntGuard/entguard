@@ -71,10 +71,5 @@ cp "NOTICE" "${RELEASE_DIR}"
 echo " => Creating empty directory for importing db dump"
 mkdir ${RELEASE_DIR}/previous-db
 
-echo " => Copying Grafana, Prometheus and Telegraf configs"
-cp -r ./provisioning/docker/grafana/ "${RELEASE_DIR}/grafana"
-cp -r ./provisioning/docker/telegraf/ "${RELEASE_DIR}/telegraf"
-cp -r ./provisioning/docker/prometheus/ "${RELEASE_DIR}/prometheus"
-
 echo " => Archiving release to ${RELEASE_DIR}.zip"
 zip "${RELEASE_DIR}.zip" -r "${RELEASE_DIR}"
