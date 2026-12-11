@@ -600,7 +600,7 @@ func (m *postgresBasedVCM) updateExistingAdjacenciesWithHealthcheck(ctx context.
 				ServerID:       ldapSrv.ServerID,
 				AllowedIps:     updatedAllowedIPs,
 			}); err != nil {
-				return fmt.Errorf("UpdateLdapTemplateServerAllowedIPs for LDAP template %d, server %d: %w", ldapSrv.LdapTemplateID, ldapSrv.ServerID, err)
+				return fmt.Errorf("UpdateLdapTemplateServerAllowedIPs for LDAP template %d, server %d: %w", ldapSrv.LdapTemplateID, *ldapSrv.ServerID, err)
 			}
 		}
 	}

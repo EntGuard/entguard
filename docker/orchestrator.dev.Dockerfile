@@ -8,7 +8,7 @@ RUN npm ci
 COPY ./management-ui ./
 RUN npm run build
 
-FROM golang:1.26
+FROM golang:1.27
 
 WORKDIR /src
 

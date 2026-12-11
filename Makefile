@@ -197,12 +197,12 @@ install-linter: install-golangci-lint install-buf-linter
 .PHONY:lint
 lint: golangci-lint buf-lint
 
-GOLANGCI_LINT_VERSION:=2.11.4
+GOLANGCI_LINT_VERSION:=2.16.0
 
 .PHONY:install-golangci-lint
 install-golangci-lint:
 	@echo "=> installing golangci-lint $(GOLANGCI_LINT_VERSION) into $$(go env GOPATH)/bin"
-	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $$(go env GOPATH)/bin v$(GOLANGCI_LINT_VERSION)
+	curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $$(go env GOPATH)/bin v$(GOLANGCI_LINT_VERSION)
 
 .PHONY:golangci-lint
 golangci-lint:
@@ -270,9 +270,9 @@ redownload-common-passwords:
 .PHONY:vulnerability-scan
 vulnerability-scan: govulncheck osv-scanner trivy-scan
 
-GOVULNCHECK_VERSION:=1.3.0
+GOVULNCHECK_VERSION:=1.11.0
 GOVULNCHECK_OUTPUT:=govulncheck-results.txt
-GO_VERSION:=1.26.1
+GO_VERSION:=1.27.5
 
 .PHONY:govulncheck
 govulncheck:
@@ -292,7 +292,7 @@ govulncheck:
 		sh -c "go install golang.org/x/vuln/cmd/govulncheck@v$(GOVULNCHECK_VERSION) && govulncheck -show verbose ./..." \
 		2>&1 | tee $(GOVULNCHECK_OUTPUT)
 
-OSV_SCANNER_VERSION:=2.3.5
+OSV_SCANNER_VERSION:=2.7.1
 OSV_OUTPUT:=osv-results.txt
 
 .PHONY:osv-scanner
@@ -312,7 +312,7 @@ osv-scanner:
 		--lockfile /src/go.mod \
 		2>&1 | tee $(OSV_OUTPUT)
 
-TRIVY_VERSION:=0.69.3
+TRIVY_VERSION:=0.77.0
 TRIVY_OUTPUT:=trivy-results.txt
 
 .PHONY:trivy-scan

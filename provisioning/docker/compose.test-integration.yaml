@@ -14,7 +14,7 @@ services:
         condition: service_healthy
   testdb:
     container_name: eg-postgres-test
-    image: postgres:16.13-alpine
+    image: postgres:16.16-alpine
     restart: always
     ports:
       - 5433:5432
