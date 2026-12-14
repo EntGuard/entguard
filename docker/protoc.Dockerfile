@@ -1,4 +1,4 @@
-FROM golang:1.26
+FROM golang:1.27
 
 RUN apt-get update && apt-get install --no-install-recommends -y \
     unzip \

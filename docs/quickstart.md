@@ -10,7 +10,7 @@ You can find the full (user-oriented) documentation here: [docs/entguard-guide.m
 
 ### Prerequisites
 
-* [Go 1.26+](https://go.dev/doc/install)
+* [Go 1.27+](https://go.dev/doc/install)
 * [Docker](https://docs.docker.com/engine/install/) (minimal version 24.0.0)
 * [Docker Compose](https://docs.docker.com/compose/install/) (minimal version 2.20.0)
 

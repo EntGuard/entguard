@@ -1,6 +1,6 @@
-FROM golang:1.26 AS migrate
+FROM golang:1.27 AS migrate
 
-RUN CGO_ENABLED=0 go install github.com/rubenv/sql-migrate/sql-migrate@v1.7.2
+RUN CGO_ENABLED=0 go install github.com/rubenv/sql-migrate/sql-migrate@v1.8.1
 COPY db /db
 
 FROM scratch
