@@ -50,6 +50,10 @@
     "typescript": "~6.0.3"
   },
   "overrides": {
-    "minimatch": "^11.0.4"
+    "minimatch": "^11.0.4",
+    "@angular-devkit/build-angular": {
+      "http-proxy-middleware": "^4.2.1",
+      "terser": "^5.51.3"
+    }
   }
 }
