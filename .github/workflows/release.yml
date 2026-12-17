@@ -14,23 +14,14 @@ permissions:
 
 jobs:
   version:
-    name: Resolve version
+    name: Check version
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Derive version from tag and check it matches the Makefile
-        id: v
-        env:
-          TAG: ${{ github.ref_name }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          make check-git-tag
-          version="${TAG#v}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+      - name: Check the tag matches the Makefile version
+        run: make check-git-tag
 
   verify:
     name: Verify
@@ -91,7 +82,6 @@ jobs:
     permissions:
       contents: write
     env:
-      VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -110,7 +100,7 @@ jobs:
           flags="--draft --generate-notes"
           # shellcheck disable=SC2086
           gh release create "${TAG}" ${flags} \
-            --title "EntGuard ${VERSION}" \
+            --title "${TAG}" \
             assets/*
           echo "Draft release created. Review and publish it at:"
           gh release view "${TAG}" --json url --jq .url
