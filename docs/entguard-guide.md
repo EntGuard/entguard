@@ -12,6 +12,7 @@ date: December 16, 2026
 ```bash
 previous-db/                 # Empty directory to insert database dump from
                              # previous version
+third_party_licenses/        # Licenses of third-party dependencies
 compose.yaml                 # Compose File
 dbconfig.yaml                # Database migration configuration
 egvpn                        # egvpn Tool Binary

@@ -333,12 +333,14 @@ GO_LICENSES_VERSION:=1.6.0
 .PHONY:third-party-licenses
 third-party-licenses:
 	@echo "=> regenerating directory 'third_party_licenses' for the shipped binaries and management UI"
-	@go install github.com/google/go-licenses@v$(GO_LICENSES_VERSION)
 	@rm -rf third_party_licenses
+# golang dependencies
+	@go install github.com/google/go-licenses@v$(GO_LICENSES_VERSION)
 	@go mod download
 	@go-licenses save ./cmd/orchestrator/... ./cmd/vpn_server/... ./cmd/healthcheck/... ./cmd/egvpn/... \
 		--save_path=third_party_licenses
-	@rm -rf third_party_licenses/pantheon.tech
+	@rm -rf third_party_licenses/github.com/entguard
+# management UI dependencies
 	@docker run --rm -u $$(id -u):$$(id -g) \
 		-v "$(CURDIR)/management-ui":/src -w /src \
 		-e npm_config_cache=/tmp/npm -e HOME=/tmp \

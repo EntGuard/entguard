@@ -7,12 +7,48 @@ PANTHEON.tech s.r.o. (https://pantheon.tech/).
 This product contains code from google.golang.org/grpc.
 Copyright 2014 gRPC authors.
 
-This product contains code from gopkg.in/yaml.v2 and gopkg.in/yaml.v3.
+This product contains code from gopkg.in/yaml.v3, go.yaml.in/yaml/v2 and
+go.yaml.in/yaml/v3.
 Copyright 2011-2016 Canonical Ltd.
 
-gopkg.in/yaml.v3 additionally contains libyaml-derived code under the MIT license.
+These packages additionally contain libyaml-derived code under the MIT license.
+Copyright (c) 2006 Kirill Simonov
 Copyright (c) 2006-2010 Kirill Simonov
 Copyright (c) 2006-2011 Kirill Simonov
+
+This product contains code from github.com/go-openapi/jsonpointer and
+github.com/go-openapi/jsonreference, developed by the go-swagger and
+go-openapi maintainers.
+Copyright 2015-2025 go-swagger maintainers
+Copyright 2013 sigu-399 (https://github.com/sigu-399)
+
+This product contains code from sigs.k8s.io/randfill, which is distributed with
+the following notice:
+
+  When donating the randfill project to the CNCF, we could not reach all the
+  gofuzz contributors to sign the CNCF CLA. As such, according to the CNCF rules
+  to donate a repository, we must add a NOTICE referencing section 7 of the CLA
+  with a list of developers who could not be reached.
+
+  `7. Should You wish to submit work that is not Your original creation, You may
+  submit it to the Foundation separately from any Contribution, identifying the
+  complete details of its source and of any license or other restriction
+  (including, but not limited to, related patents, trademarks, and license
+  agreements) of which you are personally aware, and conspicuously marking the
+  work as "Submitted on behalf of a third-party: [named here]".`
+
+  Submitted on behalf of a third-party: @dnephin (Daniel Nephin)
+  Submitted on behalf of a third-party: @AlekSi (Alexey Palazhchenko)
+  Submitted on behalf of a third-party: @bbigras (Bruno Bigras)
+  Submitted on behalf of a third-party: @samirkut (Samir)
+  Submitted on behalf of a third-party: @posener (Eyal Posener)
+  Submitted on behalf of a third-party: @Ashikpaul (Ashik Paul)
+  Submitted on behalf of a third-party: @kwongtailau (Kwongtai)
+  Submitted on behalf of a third-party: @ericcornelissen (Eric Cornelissen)
+  Submitted on behalf of a third-party: @eclipseo (Robert-André Mauchin)
+  Submitted on behalf of a third-party: @yanzhoupan (Andrew Pan)
+  Submitted on behalf of a third-party: @STRRL (Zhiqiang ZHOU)
+  Submitted on behalf of a third-party: @disconnect3d (Disconnect3d)
 
 This product contains code from github.com/pquerna/otp developed by
 Paul Querna (http://paul.querna.org/).
