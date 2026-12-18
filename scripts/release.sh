@@ -68,6 +68,9 @@ cp "LICENSE" "${RELEASE_DIR}"
 echo " => Copying notice file"
 cp "NOTICE" "${RELEASE_DIR}"
 
+echo " => Copying third party licenses"
+cp -r ./third_party_licenses/ "${RELEASE_DIR}/third_party_licenses"
+
 echo " => Creating empty directory for importing db dump"
 mkdir ${RELEASE_DIR}/previous-db
 

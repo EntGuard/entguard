@@ -1,4 +1,4 @@
-ARG DEV_IMAGE="ghcr.io/entguard/eg-healthcheck-dev:1.15.0"
+ARG DEV_IMAGE="ghcr.io/entguard/eg-healthcheck-dev:1.16.0"
 FROM ${DEV_IMAGE} AS base
 
 FROM scratch
