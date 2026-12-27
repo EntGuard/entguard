@@ -210,8 +210,27 @@ func NewServer(
 			// Let Angular app router to do the job.
 			c.File(angularUIDir + "index.html")
 		} else {
-			// Serve static files.
-			c.File(angularUIDir + path.Join(dir, file))
+			// Serve static files, but ensure requested path stays within angularUIDir.
+			baseDirAbs, err := filepath.Abs(angularUIDir)
+			if err != nil {
+				c.File(angularUIDir + "index.html")
+				return
+			}
+
+			requestedPath := filepath.Join(baseDirAbs, filepath.FromSlash(path.Join(dir, file)))
+			requestedAbs, err := filepath.Abs(requestedPath)
+			if err != nil {
+				c.File(angularUIDir + "index.html")
+				return
+			}
+
+			relPath, err := filepath.Rel(baseDirAbs, requestedAbs)
+			if err != nil || relPath == ".." || (len(relPath) > 3 && relPath[:3] == ".."+string(filepath.Separator)) || filepath.IsAbs(relPath) {
+				c.File(angularUIDir + "index.html")
+				return
+			}
+
+			c.File(requestedAbs)
 		}
 	})
 
